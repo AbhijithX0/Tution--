@@ -11,6 +11,7 @@ import {
 } from 'recharts'
 import type { Session, User } from '@supabase/supabase-js'
 import { AuthScreen } from './Auth'
+import { parseBulkTimeRange } from './bulkTime'
 import { isSupabaseConfigured, supabase } from './supabase'
 import './App.css'
 
@@ -848,16 +849,7 @@ function SettlementModal({ settlement, onSave, onClose }: {
   </div>
 }
 
-type ParsedSummary = { date: string; start: string; end: string; minutes: number; subject: string; topics: string; error?: string; raw: string }
-function parseTime(value: string) {
-  const match = value.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i)
-  if (!match) return ''
-  let hour = Number(match[1]); const minute = Number(match[2] ?? 0); const meridiem = match[3]?.toUpperCase()
-  if (minute > 59 || hour > 24) return ''
-  if (meridiem) { if (hour < 1 || hour > 12) return ''; hour = (hour % 12) + (meridiem === 'PM' ? 12 : 0) }
-  if (hour > 23) return ''
-  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-}
+type ParsedSummary = ReturnType<typeof parseBulkTimeRange> & { minutes: number; subject: string; topics: string; raw: string }
 function parseSummaryDate(value: string) {
   const match = value.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/)
   if (!match) return ''
@@ -897,12 +889,7 @@ function parseBulkText(value: string, studentSubjects = ''): ParsedSummary[] {
     const timeText = raw.match(/^\s*Time\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
     const durationText = raw.match(/^\s*Duration\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
     const explicitSubject = raw.match(/^\s*Subject\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
-    const date = parseSummaryDate(dateText)
-    const range = timeText.match(/^(.+?)\s*(?:–|—|-|to)\s*(.+)$/i)
-    const inferredStart = range && !/\b(?:AM|PM)\s*$/i.test(range[1]) && /\b(?:AM|PM)\s*$/i.test(range[2])
-      ? `${range[1]} ${range[2].match(/\b(?:AM|PM)\s*$/i)?.[0] ?? ''}` : range?.[1] ?? ''
-    const start = range ? parseTime(inferredStart) : ''
-    const end = range ? parseTime(range[2]) : ''
+    const range = parseBulkTimeRange(timeText, parseSummaryDate(dateText))
     const duration = parseDuration(durationText)
     const lines = raw.split(/\r?\n/)
     const topicIndex = lines.findIndex(line => /^\s*Topics\s+Covered\s*:?/i.test(line))
@@ -916,8 +903,8 @@ function parseBulkText(value: string, studentSubjects = ''): ParsedSummary[] {
     const inferredSubject = !explicitSubject && (configuredSubject || recognizableSubject) ? firstTopic : ''
     const subject = explicitSubject || inferredSubject
     const topics = (inferredSubject ? topicLines.slice(1) : topicLines).join('\n')
-    const error = !date ? 'Date is missing or should be DD/MM/YY.' : !start || !end ? 'Time should look like 7:00–8:00 PM.' : end <= start ? 'End time must be after start time.' : !duration ? 'Duration is missing or invalid.' : ''
-    return { date, start, end, minutes: duration, subject, topics, error, raw }
+    const error = !range.date ? 'Date is missing or should be DD/MM/YY.' : range.error || (!duration ? 'Duration is missing or invalid.' : '')
+    return { ...range, minutes: duration, subject, topics, error, raw }
   })
 }
 
@@ -951,8 +938,8 @@ function BulkModal({ students, classes, onSave, onClose }: { students: Student[]
   return <div className="modal modal-wide bulk-modal"><div className="modal-heading"><div><h2>Bulk add from WhatsApp</h2><p>Paste WhatsApp messages directly. Timestamps, sender names, and asterisks are cleaned automatically.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
     <div className="bulk-controls"><label>Student <select value={studentId} onChange={e => setStudentId(e.target.value)}>{students.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select></label><label>Default subject <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Used if no subject is detected" /></label><label>Status <select value={status} onChange={e => setStatus(e.target.value as ClassStatus)}><option>Completed</option><option>Scheduled</option><option>Cancelled</option></select></label></div>
     <label className="bulk-label">Paste class summaries<textarea autoFocus value={text} onChange={e => setText(e.target.value)} rows={12} placeholder={'[18/11, 8:04 pm] ~Abhijith: Date : *18/11/2026*\nTime : *7:00 PM- 8:00 PM*\nDuration : *1 hour*\nTopics covered:\nHistor and Civics\nChapter 8 - The Mughal Empire\n* Babur\n* Conquest of India\n\n[18/11, 9:32 pm] ~Abhijith: Date : *18/11/2026*\nTime : *8:30 PM- 9:30 PM*\nDuration : *1 hour*\nTopics covered:\nMathematics\nExercise 8 A'} /></label>
-    <div className="bulk-preview">{parsed.length ? <><div className="preview-heading"><b>{parsed.length} {parsed.length === 1 ? 'class' : 'classes'} detected</b><span>{valid.length} ready · {parsed.length - valid.length} need attention{duplicateCount ? ` · ${duplicateCount} possible duplicates` : ''}</span></div><div className="preview-list">{parsed.map((p, i) => <div className={`preview-row${p.error ? ' invalid' : ''}`} key={`${p.raw}-${i}`}><span className="preview-index">{p.error ? <X size={13} /> : <Check size={13} />}</span><span><b>{p.date ? displayDate(p.date) : 'Date not recognized'}</b><small>{p.subject || subject ? `Subject: ${p.subject || subject} · ` : ''}{p.date ? `Class month: ${monthYearLabel(p.date)} · ` : ''}{p.start && p.end ? `${timeLabel(p.start)} – ${timeLabel(p.end)} · ` : ''}{p.minutes ? durationLabel(p.minutes) : ''}{p.topics ? ` · ${p.topics.split('\n').length} topic${p.topics.includes('\n') ? 's' : ''}` : ''}</small>{p.error && <small className="error-text">{p.error}</small>}</span><b>{p.error ? 'Fix format' : `${money((p.minutes / 60) * (status === 'Completed' ? student?.rate ?? 0 : 0))}`}</b></div>)}</div></> : <div className="bulk-empty"><Clipboard size={17} /> Paste WhatsApp class messages here. Each message’s Date line starts a new class.</div>}</div>
-    <div className="bulk-format-note"><b>Expected format</b><code>Date: 27/03/26<br />Time: 7:00–8:00 PM<br />Duration: 1 hour<br />Topics Covered :<br /><br />- Introduction to ratios</code><span>Each class should start with a line beginning with “Date:”. Topics are optional; rate is taken from the selected student.</span></div>
+    <div className="bulk-preview">{parsed.length ? <><div className="preview-heading"><b>{parsed.length} {parsed.length === 1 ? 'class' : 'classes'} detected</b><span>{valid.length} ready · {parsed.length - valid.length} need attention{duplicateCount ? ` · ${duplicateCount} possible duplicates` : ''}</span></div><div className="preview-list">{parsed.map((p, i) => <div className={`preview-row${p.error ? ' invalid' : ''}`} key={`${p.raw}-${i}`}><span className="preview-index">{p.error ? <X size={13} /> : <Check size={13} />}</span><span><b>{p.date ? displayDate(p.date) : 'Date not recognized'}</b><small>{p.subject || subject ? `Subject: ${p.subject || subject} · ` : ''}{p.date ? `Class month: ${monthYearLabel(p.date)} · ` : ''}{p.start && p.end ? `${timeLabel(p.start)} – ${timeLabel(p.end)}${p.hasZone ? ' IST' : ''} · ` : ''}{p.minutes ? durationLabel(p.minutes) : ''}{p.topics ? ` · ${p.topics.split('\n').length} topic${p.topics.includes('\n') ? 's' : ''}` : ''}</small>{p.error && <small className="error-text">{p.error}</small>}</span><b>{p.error ? 'Fix format' : `${money((p.minutes / 60) * (status === 'Completed' ? student?.rate ?? 0 : 0))}`}</b></div>)}</div></> : <div className="bulk-empty"><Clipboard size={17} /> Paste WhatsApp class messages here. Each message’s Date line starts a new class.</div>}</div>
+    <div className="bulk-format-note"><b>Expected format</b><code>Date: 27/03/26<br />Time: 6:00-7:00pm IST<br />Duration: 1 hour<br />Topics Covered :<br /><br />- Introduction to ratios</code><span>Start each class with “Date:”. Times labeled IST, UTC, GMT, or a numeric offset are saved in India time.</span></div>
     <div className="modal-footer"><span className="form-required">{valid.length ? `${valid.length} class${valid.length === 1 ? '' : 'es'} ready to add` : 'Paste at least one valid class'}</span><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!valid.length || saving} onClick={() => void add()}>{saving ? 'Saving…' : <><Plus size={15} /> Add {valid.length || ''} {valid.length === 1 ? 'class' : 'classes'}</>}</button></div>
   </div>
 }
