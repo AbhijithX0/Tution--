@@ -95,6 +95,11 @@ h1 { color: var(--text); font: 750 25px/1.28 Manrope, sans-serif; letter-spacing
 .student-legend { display: grid; gap: 9px; }
 .student-legend > div { display: flex; justify-content: space-between; align-items: center; color: #74778c; font-size: 10px; }
 .student-legend b { color: var(--text); font-size: 10px; }
+.dashboard-student-totals .panel-heading { padding: 16px 18px; }
+.dashboard-student-totals table { min-width: 460px; }
+.dashboard-student-totals tbody th { color: var(--text); font-size: 11px; letter-spacing: normal; border-top: 1px solid var(--line); }
+.dashboard-student-totals thead th { text-transform: uppercase; }
+.dashboard-student-totals :is(th, td):not(:first-child) { text-align: right; white-space: nowrap; }
 .lower-grid { grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); }
 .class-count-panel { grid-column: 1 / -1; }
 .class-count-chart { height: 150px; margin-top: 12px; }

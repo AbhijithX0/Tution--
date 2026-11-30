@@ -422,7 +422,7 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
         <div className="page-content">
           {activeStudent ? <StudentProfile student={activeStudent} classes={studentClasses(activeStudent.id)} payments={payments.filter(p => p.studentId === activeStudent.id)} earned={earnedFor(activeStudent.id)} received={receivedFor(activeStudent.id)} waived={waivedFor(activeStudent.id)} onBack={() => setProfileId(null)} onEdit={() => openStudent(activeStudent.id)} onLogClass={() => openClass()} onPayment={() => openPayment()} onEditPayment={openPayment} onMarkFullyPaid={() => openSettlement(activeStudent.id)} onCopy={copySummary} /> : (
             <>
-              {page === 'Dashboard' && <DashboardPage students={students} classes={classes} payments={payments} totalEarned={totalEarned} totalReceived={totalReceived} pendingTotal={pendingTotal} activeCount={activeCount} todayEarned={todayEarned} monthEarned={monthEarned} hours={hours} monthHours={monthHours} monthlyData={monthlyData} recent={recent} todayLabel={todayLabel} studentById={studentById} onNavigate={setPage} onAddStudent={() => openStudent()} onLogClass={() => openClass()} onPayment={() => openPayment()} onViewClass={(id) => { setViewingClass(id); setDialog('class-detail') }} />}
+              {page === 'Dashboard' && <DashboardPage students={students} classes={classes} payments={payments} totalEarned={totalEarned} totalReceived={totalReceived} pendingTotal={pendingTotal} activeCount={activeCount} todayEarned={todayEarned} monthEarned={monthEarned} hours={hours} monthHours={monthHours} monthlyData={monthlyData} recent={recent} todayLabel={todayLabel} studentById={studentById} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} balanceFor={balanceFor} onNavigate={setPage} onAddStudent={() => openStudent()} onLogClass={() => openClass()} onPayment={() => openPayment()} onViewClass={(id) => { setViewingClass(id); setDialog('class-detail') }} />}
               {page === 'Students' && <StudentsPage students={students} classes={classes} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} search={search} setSearch={setSearch} onAdd={() => openStudent()} onEdit={openStudent} onProfile={setProfileId} onDelete={deleteStudent} />}
               {page === 'Log Class' && <LogClassPage students={students} onOpenSingle={() => openClass()} onOpenBulk={() => setDialog('bulk')} />}
               {page === 'Class History' && <ClassHistoryPage classes={classes} students={students} studentById={studentById} onView={(id) => { setViewingClass(id); setDialog('class-detail') }} onEdit={openClass} onDelete={deleteClass} onDuplicate={duplicateClass} onCopy={copySummary} onExport={exportCsv} />}
@@ -550,6 +550,8 @@ function DashboardPage(props: {
   activeCount: number; todayEarned: number; monthEarned: number; hours: number; monthHours: number;
   monthlyData: { name: string; earnings: number; hours: number; classes: number }[]; recent: ClassRecord[]; todayLabel: string;
   studentById: (id: string) => Student | undefined; onNavigate: (page: Page) => void; onAddStudent: () => void;
+  earnedFor: (id: string) => number; receivedFor: (id: string) => number;
+  waivedFor: (id: string) => number; balanceFor: (id: string) => number;
   onLogClass: () => void; onPayment: () => void; onViewClass: (id: string) => void
 }) {
   const { students, classes, payments, totalEarned, totalReceived, pendingTotal, activeCount, todayEarned, monthEarned, hours, monthHours, monthlyData, recent, todayLabel, studentById } = props
@@ -567,6 +569,36 @@ function DashboardPage(props: {
       <MetricCard label="Payments received" value={money(totalReceived)} note={`${payments.length} transactions`} icon={Download} tone="teal" />
       <MetricCard label="Pending payments" value={money(pendingTotal)} note={pendingTotal < 0 ? 'Advance credit balance' : 'Outstanding balance'} icon={CircleDollarSign} tone="orange" />
     </div>
+    <section className="panel dashboard-student-totals" aria-labelledby="dashboard-student-totals">
+      <div className="panel-heading">
+        <div><h2 id="dashboard-student-totals">Totals by student</h2><p>All-time class fees and payments</p></div>
+      </div>
+      {students.length ? <div className="table-scroll">
+        <table aria-labelledby="dashboard-student-totals">
+          <thead><tr>
+            <th scope="col">Student</th>
+            <th scope="col">Earned</th>
+            <th scope="col">Received</th>
+            <th scope="col">Waived</th>
+            <th scope="col">Balance</th>
+          </tr></thead>
+          <tbody>{students.map(student => {
+            const balance = props.balanceFor(student.id)
+            return <tr key={student.id}>
+              <th scope="row"><span className="student-name-cell">
+                <i className="legend-dot" style={{ background: student.color }} />{student.name}
+              </span></th>
+              <td><b>{money(props.earnedFor(student.id))}</b></td>
+              <td className="success-text">{money(props.receivedFor(student.id))}</td>
+              <td>{money(props.waivedFor(student.id))}</td>
+              <td className={balance > 0 ? 'warning-text' : undefined}>
+                {balance < 0 ? `${money(-balance)} credit` : money(balance)}
+              </td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div> : <EmptyState icon={Users} title="No students yet" text="Add a student to start tracking their totals." />}
+    </section>
     <div className="dashboard-grid">
       <section className="panel chart-panel"><div className="panel-heading"><div><h2>Earnings overview</h2><p>Your monthly earnings and teaching hours</p></div><span className="select-pill">Last 6 months <ChevronDown size={14} /></span></div>
         <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}><defs><linearGradient id="earningsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7367f0" stopOpacity={0.19} /><stop offset="100%" stopColor="#7367f0" stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="3 5" vertical={false} stroke="var(--line)" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} dy={9} /><YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} tickFormatter={(value: number) => value >= 1000 ? `₹${value / 1000}k` : `₹${value}`} /><Tooltip formatter={(value, name) => [name === 'earnings' ? money(Number(value)) : `${value}h`, name === 'earnings' ? 'Earnings' : 'Hours']} contentStyle={{ borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }} /><Area type="monotone" dataKey="earnings" stroke="#7367f0" strokeWidth={2.5} fill="url(#earningsFill)" /><Area type="monotone" dataKey="hours" stroke="#28b8a7" strokeWidth={2} fill="transparent" /></AreaChart></ResponsiveContainer></div>
