@@ -38,8 +38,8 @@ function timeString(minutes: number) {
   return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':')
 }
 
-export function parseBulkTimeRange(value: string, date: string) {
-  const invalid = (error: string) => ({ date, start: '', end: '', hasZone: false, error })
+export function parseBulkTimeRange(value: string, date: string, defaultZone?: string) {
+  const invalid = (error: string) => ({ date, start: '', end: '', minutes: 0, hasZone: false, error })
   const range = rangePattern.exec(value.trim().replace(/−/g, '-'))
   if (!range) return invalid('Use a time range such as 6:00–7:00pm IST. For other zones, use UTC or a UTC offset.')
   const [, startText, startZone, endText, endZone] = range
@@ -55,7 +55,7 @@ export function parseBulkTimeRange(value: string, date: string) {
     else if (!endClock.period && startClock.period && endClock.hour >= 1 && endClock.hour <= 12 && end < 720) end += 720
   }
   if (end <= start) return invalid('End time must be after start time on the class date.')
-  const sharedZone = endZone || startZone
+  const sharedZone = endZone || startZone || defaultZone
   if (sharedZone) {
     const offset = offsetMinutes(sharedZone)
     if (!Number.isFinite(offset)) return invalid('Check the timezone offset, for example UTC+05:30.')
@@ -72,5 +72,12 @@ export function parseBulkTimeRange(value: string, date: string) {
     start -= dayShift * dayMinutes
     end -= dayShift * dayMinutes
   }
-  return { date, start: timeString(start), end: timeString(end), hasZone: Boolean(sharedZone), error: '' }
+  return { date, start: timeString(start), end: timeString(end), minutes: end - start, hasZone: Boolean(sharedZone), error: '' }
+}
+
+export function parseBulkTimeRanges(value: string, date: string) {
+  const parts = value.trim().replace(/−/g, '-').split(/\s+and\s+/i)
+  // A timezone after the final session can label the whole Time line.
+  const trailingZone = rangePattern.exec(parts[parts.length - 1])?.[4]
+  return parts.map(part => parseBulkTimeRange(part, date, trailingZone))
 }

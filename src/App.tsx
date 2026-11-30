@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import type { Session, User } from '@supabase/supabase-js'
 import { AuthScreen } from './Auth'
-import { parseBulkTimeRange } from './bulkTime'
+import { parseBulkTimeRanges } from './bulkTime'
 import { isSupabaseConfigured, supabase } from './supabase'
 import './App.css'
 
@@ -849,7 +849,7 @@ function SettlementModal({ settlement, onSave, onClose }: {
   </div>
 }
 
-type ParsedSummary = ReturnType<typeof parseBulkTimeRange> & { minutes: number; subject: string; topics: string; raw: string }
+type ParsedSummary = ReturnType<typeof parseBulkTimeRanges>[number] & { subject: string; topics: string; raw: string }
 function parseSummaryDate(value: string) {
   const match = value.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$/)
   if (!match) return ''
@@ -884,12 +884,12 @@ function cleanWhatsAppText(value: string) {
 function parseBulkText(value: string, studentSubjects = ''): ParsedSummary[] {
   const cleaned = cleanWhatsAppText(value)
   const blocks = cleaned.split(/(?=^\s*Date\s*:)/im).map(block => block.trim()).filter(Boolean)
-  return blocks.map(raw => {
+  return blocks.flatMap(raw => {
     const dateText = raw.match(/^\s*Date\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
     const timeText = raw.match(/^\s*Time\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
     const durationText = raw.match(/^\s*Duration\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
     const explicitSubject = raw.match(/^\s*Subject\s*:\s*(.+)$/im)?.[1]?.trim() ?? ''
-    const range = parseBulkTimeRange(timeText, parseSummaryDate(dateText))
+    const ranges = parseBulkTimeRanges(timeText, parseSummaryDate(dateText))
     const duration = parseDuration(durationText)
     const lines = raw.split(/\r?\n/)
     const topicIndex = lines.findIndex(line => /^\s*Topics\s+Covered\s*:?/i.test(line))
@@ -903,8 +903,13 @@ function parseBulkText(value: string, studentSubjects = ''): ParsedSummary[] {
     const inferredSubject = !explicitSubject && (configuredSubject || recognizableSubject) ? firstTopic : ''
     const subject = explicitSubject || inferredSubject
     const topics = (inferredSubject ? topicLines.slice(1) : topicLines).join('\n')
-    const error = !range.date ? 'Date is missing or should be DD/MM/YY.' : range.error || (!duration ? 'Duration is missing or invalid.' : '')
-    return { ...range, minutes: duration, subject, topics, error, raw }
+    return ranges.map(range => {
+      // A duration on a single lesson can override its elapsed time. With
+      // several lessons, bill each interval once and exclude the breaks.
+      const minutes = ranges.length === 1 && durationText ? duration : range.minutes
+      const error = !range.date ? 'Date is missing or should be DD/MM/YY.' : range.error || (!minutes ? 'Duration is invalid.' : '')
+      return { ...range, minutes, subject, topics, error, raw }
+    })
   })
 }
 
@@ -939,7 +944,7 @@ function BulkModal({ students, classes, onSave, onClose }: { students: Student[]
     <div className="bulk-controls"><label>Student <select value={studentId} onChange={e => setStudentId(e.target.value)}>{students.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select></label><label>Default subject <input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Used if no subject is detected" /></label><label>Status <select value={status} onChange={e => setStatus(e.target.value as ClassStatus)}><option>Completed</option><option>Scheduled</option><option>Cancelled</option></select></label></div>
     <label className="bulk-label">Paste class summaries<textarea autoFocus value={text} onChange={e => setText(e.target.value)} rows={12} placeholder={'[18/11, 8:04 pm] ~Abhijith: Date : *18/11/2026*\nTime : *7:00 PM- 8:00 PM*\nDuration : *1 hour*\nTopics covered:\nHistor and Civics\nChapter 8 - The Mughal Empire\n* Babur\n* Conquest of India\n\n[18/11, 9:32 pm] ~Abhijith: Date : *18/11/2026*\nTime : *8:30 PM- 9:30 PM*\nDuration : *1 hour*\nTopics covered:\nMathematics\nExercise 8 A'} /></label>
     <div className="bulk-preview">{parsed.length ? <><div className="preview-heading"><b>{parsed.length} {parsed.length === 1 ? 'class' : 'classes'} detected</b><span>{valid.length} ready · {parsed.length - valid.length} need attention{duplicateCount ? ` · ${duplicateCount} possible duplicates` : ''}</span></div><div className="preview-list">{parsed.map((p, i) => <div className={`preview-row${p.error ? ' invalid' : ''}`} key={`${p.raw}-${i}`}><span className="preview-index">{p.error ? <X size={13} /> : <Check size={13} />}</span><span><b>{p.date ? displayDate(p.date) : 'Date not recognized'}</b><small>{p.subject || subject ? `Subject: ${p.subject || subject} · ` : ''}{p.date ? `Class month: ${monthYearLabel(p.date)} · ` : ''}{p.start && p.end ? `${timeLabel(p.start)} – ${timeLabel(p.end)}${p.hasZone ? ' IST' : ''} · ` : ''}{p.minutes ? durationLabel(p.minutes) : ''}{p.topics ? ` · ${p.topics.split('\n').length} topic${p.topics.includes('\n') ? 's' : ''}` : ''}</small>{p.error && <small className="error-text">{p.error}</small>}</span><b>{p.error ? 'Fix format' : `${money((p.minutes / 60) * (status === 'Completed' ? student?.rate ?? 0 : 0))}`}</b></div>)}</div></> : <div className="bulk-empty"><Clipboard size={17} /> Paste WhatsApp class messages here. Each message’s Date line starts a new class.</div>}</div>
-    <div className="bulk-format-note"><b>Expected format</b><code>Date: 27/03/26<br />Time: 6:00-7:00pm IST<br />Duration: 1 hour<br />Topics Covered :<br /><br />- Introduction to ratios</code><span>Start each class with “Date:”. Times labeled IST, UTC, GMT, or a numeric offset are saved in India time.</span></div>
+    <div className="bulk-format-note"><b>Expected format</b><code>Date: 27/03/26<br />Time: 7:00 pm to 8:00 pm and 8:45 to 9:45 pm IST<br />Topics Covered:<br />- Introduction to ratios</code><span>Join sessions on the same date with “and”. Each becomes a class with its own duration and the topics from that message. Times labeled IST, UTC, GMT, or a numeric offset are saved in India time.</span></div>
     <div className="modal-footer"><span className="form-required">{valid.length ? `${valid.length} class${valid.length === 1 ? '' : 'es'} ready to add` : 'Paste at least one valid class'}</span><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!valid.length || saving} onClick={() => void add()}>{saving ? 'Saving…' : <><Plus size={15} /> Add {valid.length || ''} {valid.length === 1 ? 'class' : 'classes'}</>}</button></div>
   </div>
 }
