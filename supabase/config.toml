@@ -1,0 +1,24 @@
+project_id = "nmwarujzbpsmpobgszeo"
+
+[auth.email]
+enable_confirmations = false
+max_frequency = "1m0s"
+otp_length = 8
+
+[auth]
+additional_redirect_urls = []
+site_url = "http://localhost:3000"
+
+[auth.sms]
+enable_confirmations = true
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[db.pooler]
+default_pool_size = 15
+max_client_conn = 200
+
+[storage.vector]
+enabled = false
