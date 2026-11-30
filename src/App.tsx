@@ -875,6 +875,8 @@ function parseDuration(value: string) {
 }
 function cleanWhatsAppText(value: string) {
   return value.replace(/\r\n?/g, '\n').split('\n').map(line => line
+    // Pasted text can contain literal HTML references for spaces.
+    .replace(/&(?:nbsp|#0*(?:32|160)|#x0*(?:20|a0));/gi, ' ')
     .replace(/\\([*_~])/g, '$1')
     .replace(/^\s*\[[^\]\r\n]+\]\s*~?[^:\r\n]+:\s*/u, '')
     .replace(/\\+\s*$/, '')
