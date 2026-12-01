@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check,
   ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clipboard, Clock3, Copy,
@@ -663,14 +663,82 @@ function ClassHistoryPage({ classes, students, studentById, onView, onEdit, onDe
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [query, setQuery] = useState('')
-  const [actionId, setActionId] = useState<string | null>(null)
+  const [action, setAction] = useState<{ id: string; trigger: HTMLButtonElement } | null>(null)
+  const closeActions = useCallback(() => setAction(null), [])
   const subjects = [...new Set(classes.map(c => c.subject).filter(Boolean))]
   const filtered = [...classes].filter(c => (studentFilter === 'all' || c.studentId === studentFilter) && (statusFilter === 'all' || c.status === statusFilter) && (!subjectFilter || c.subject === subjectFilter) && (!monthFilter || c.date.startsWith(monthFilter)) && (!yearFilter || c.date.startsWith(yearFilter)) && (!fromDate || c.date >= fromDate) && (!toDate || c.date <= toDate) && `${studentById(c.studentId)?.name ?? ''} ${c.subject} ${c.topics}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => `${b.date}T${b.start}`.localeCompare(`${a.date}T${a.start}`))
   const summarize = (c: ClassRecord) => c.topics.replace(/\r?\n/g, ' · ').slice(0, 60) || '—'
+  const selectedClass = filtered.find(record => record.id === action?.id)
   return <div className="page-stack"><PageTitle eyebrow="YOUR TEACHING LOG" title="Class history" description={`${classes.length} recorded class${classes.length === 1 ? '' : 'es'} across all students.`}><button className="button button-secondary" onClick={onExport}><Download size={15} /> Export CSV</button></PageTitle>
     <section className="panel table-panel"><div className="table-toolbar history-toolbar"><label className="search-box"><Search size={16} /><input placeholder="Search student, subject, topic…" value={query} onChange={e => setQuery(e.target.value)} /></label><div className="toolbar-filters"><select value={studentFilter} onChange={e => setStudentFilter(e.target.value)}><option value="all">All students</option>{students.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select><select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}><option value="">All subjects</option>{subjects.map(s => <option key={s}>{s}</option>)}</select><label className="filter-label">Class month<input type="month" aria-label="Filter classes by month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} /></label><select aria-label="Filter by year" value={yearFilter} onChange={e => setYearFilter(e.target.value)}><option value="">All years</option>{[...new Set(classes.map(c => c.date.slice(0, 4)))].sort().reverse().map(year => <option key={year}>{year}</option>)}</select><input type="date" aria-label="From date" value={fromDate} onChange={e => setFromDate(e.target.value)} /><input type="date" aria-label="To date" value={toDate} onChange={e => setToDate(e.target.value)} /><select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option>Completed</option><option>Scheduled</option><option>Cancelled</option></select></div></div>
-      {filtered.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>STUDENT</th><th>SUBJECT & TOPICS</th><th>TIME</th><th>DURATION</th><th>RATE</th><th>EARNINGS</th><th>STATUS</th><th></th></tr></thead><tbody>{filtered.map(c => <tr key={c.id}><td className="nowrap">{displayDate(c.date, false)}<small className="cell-sub">{new Date(`${c.date}T00:00:00`).getFullYear()}</small></td><td><span className="student-name-cell"><i className="legend-dot" style={{ background: studentById(c.studentId)?.color }} />{studentById(c.studentId)?.name ?? 'Unknown'}</span></td><td><b>{c.subject || 'Lesson'}</b><small className="cell-sub topic-preview">{summarize(c)}</small></td><td className="nowrap">{timeLabel(c.start)}<small className="cell-sub">to {timeLabel(c.end)}</small></td><td>{durationLabel(c.minutes)}</td><td>{money(c.rate)}<small className="cell-sub">/ hour</small></td><td><b>{money(classEarnings(c))}</b></td><td><span className={`status status-${c.status.toLowerCase()}`}>{c.status}</span></td><td className="action-cell"><div className="more-wrap"><button className="icon-button" onClick={() => setActionId(actionId === c.id ? null : c.id)} aria-label="Class actions"><MoreHorizontal size={18} /></button>{actionId === c.id && <><button className="menu-dismiss" onClick={() => setActionId(null)} aria-label="Close actions" /><div className="action-menu"><button onClick={() => { onView(c.id); setActionId(null) }}><FileText size={14} /> View details</button><button onClick={() => { onCopy(c); setActionId(null) }}><Copy size={14} /> Copy class summary</button><button onClick={() => { onEdit(c.id); setActionId(null) }}><Pencil size={14} /> Edit class</button><button onClick={() => { onDuplicate(c); setActionId(null) }}><Clipboard size={14} /> Duplicate</button><button className="danger-action" onClick={() => { onDelete(c.id); setActionId(null) }}><Trash2 size={14} /> Delete class</button></div></>}</div></td></tr>)}</tbody></table></div> : <EmptyState icon={BookOpen} title="No classes found" text={classes.length ? 'Try adjusting your filters.' : 'Your saved classes will appear here.'} />}
+      {filtered.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>STUDENT</th><th>SUBJECT & TOPICS</th><th>TIME</th><th>DURATION</th><th>RATE</th><th>EARNINGS</th><th>STATUS</th><th></th></tr></thead><tbody>{filtered.map(c => <tr key={c.id}><td className="nowrap">{displayDate(c.date, false)}<small className="cell-sub">{new Date(`${c.date}T00:00:00`).getFullYear()}</small></td><td><span className="student-name-cell"><i className="legend-dot" style={{ background: studentById(c.studentId)?.color }} />{studentById(c.studentId)?.name ?? 'Unknown'}</span></td><td><b>{c.subject || 'Lesson'}</b><small className="cell-sub topic-preview">{summarize(c)}</small></td><td className="nowrap">{timeLabel(c.start)}<small className="cell-sub">to {timeLabel(c.end)}</small></td><td>{durationLabel(c.minutes)}</td><td>{money(c.rate)}<small className="cell-sub">/ hour</small></td><td><b>{money(classEarnings(c))}</b></td><td><span className={`status status-${c.status.toLowerCase()}`}>{c.status}</span></td><td className="action-cell"><button className="icon-button" aria-label="Class actions" aria-expanded={action?.id === c.id} aria-controls={action?.id === c.id ? 'class-actions' : undefined} onClick={event => setAction(action?.id === c.id ? null : { id: c.id, trigger: event.currentTarget })}><MoreHorizontal size={18} /></button></td></tr>)}</tbody></table></div> : <EmptyState icon={BookOpen} title="No classes found" text={classes.length ? 'Try adjusting your filters.' : 'Your saved classes will appear here.'} />}
+      {action && selectedClass && <ClassActionMenu key={action.id} trigger={action.trigger} onClose={closeActions}>
+        <button onClick={() => { closeActions(); onView(selectedClass.id) }}><FileText size={14} /> View details</button>
+        <button onClick={() => { closeActions(); onCopy(selectedClass) }}><Copy size={14} /> Copy class summary</button>
+        <button onClick={() => { closeActions(); onEdit(selectedClass.id) }}><Pencil size={14} /> Edit class</button>
+        <button onClick={() => { closeActions(); onDuplicate(selectedClass) }}><Clipboard size={14} /> Duplicate</button>
+        <button className="danger-action" onClick={() => { closeActions(); onDelete(selectedClass.id) }}><Trash2 size={14} /> Delete class</button>
+      </ClassActionMenu>}
     </section>
+  </div>
+}
+
+function ClassActionMenu({ trigger, onClose, children }: {
+  trigger: HTMLButtonElement
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    if (!menu) return
+    const anchor = trigger.getBoundingClientRect()
+    const { clientWidth, clientHeight } = document.documentElement
+    const gap = 6
+    const edge = 8
+    const height = menu.scrollHeight + menu.offsetHeight - menu.clientHeight
+    const below = clientHeight - anchor.bottom - gap - edge
+    const above = anchor.top - gap - edge
+    const openAbove = height > below && above > below
+    menu.style.left = `${Math.max(edge, Math.min(anchor.right - menu.offsetWidth, clientWidth - menu.offsetWidth - edge))}px`
+    if (openAbove) {
+      menu.style.bottom = `${clientHeight - anchor.top + gap}px`
+    } else {
+      menu.style.top = `${anchor.bottom + gap}px`
+    }
+    menu.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`
+    menu.querySelector('button')?.focus({ preventScroll: true })
+
+    const isInside = (target: EventTarget | null) => target instanceof Node && menu.contains(target)
+    const dismissOutside = (event: PointerEvent) => {
+      if (!isInside(event.target) && !(event.target instanceof Node && trigger.contains(event.target))) onClose()
+    }
+    const dismissOnScroll = (event: Event) => {
+      if (!isInside(event.target)) onClose()
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      trigger.focus({ preventScroll: true })
+      onClose()
+    }
+    window.addEventListener('pointerdown', dismissOutside)
+    window.addEventListener('scroll', dismissOnScroll, true)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      window.removeEventListener('pointerdown', dismissOutside)
+      window.removeEventListener('scroll', dismissOnScroll, true)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [trigger, onClose])
+
+  return <div id="class-actions" className="action-menu" ref={menuRef} role="group" aria-label="Class actions"
+    onBlur={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger) onClose()
+    }}>
+    {children}
   </div>
 }
 
