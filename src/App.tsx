@@ -93,8 +93,8 @@ const displayDate = (value: string, year = true) => {
   const d = new Date(`${value}T00:00:00`)
   return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', ...(year ? { year: 'numeric' } : {}) }).format(d)
 }
-function nextMonthlyDueDate(paymentDate: string): string {
-  const date = new Date(`${paymentDate}T00:00:00Z`)
+function nextMonthlyDueDate(startDate: string): string {
+  const date = new Date(`${startDate}T00:00:00Z`)
   if (Number.isNaN(date.getTime())) return ''
   const paymentDay = date.getUTCDate()
   const monthEnd = new Date(date)
@@ -567,6 +567,12 @@ function DashboardPage(props: {
       lastPaymentDates.set(payment.studentId, payment.date)
     }
   }
+  const firstClassDates = new Map<string, string>()
+  for (const record of classes) {
+    if (record.status !== 'Completed' || !record.date) continue
+    const firstDate = firstClassDates.get(record.studentId)
+    if (!firstDate || record.date < firstDate) firstClassDates.set(record.studentId, record.date)
+  }
   return <div className="page-stack">
     <PageTitle eyebrow={todayLabel} title="Good day, teacher 👋" description="Here’s how your teaching is going."><button className="button button-secondary" onClick={props.onPayment}><CircleDollarSign size={16} /> Record payment</button><button className="button button-primary" onClick={props.onAddStudent}><Plus size={16} /> Add student</button></PageTitle>
     <div className="metrics-grid">
@@ -581,7 +587,7 @@ function DashboardPage(props: {
     </div>
     <section className="panel dashboard-student-totals" aria-labelledby="dashboard-student-totals">
       <div className="panel-heading">
-        <div><h2 id="dashboard-student-totals">Totals by student</h2><p>Next payment is due one month after the last payment received.</p></div>
+        <div><h2 id="dashboard-student-totals">Totals by student</h2><p>Payment is due one month after the last payment or, for the first payment, the first completed class.</p></div>
       </div>
       {students.length ? <div className="table-scroll">
         <table aria-labelledby="dashboard-student-totals">
@@ -597,7 +603,7 @@ function DashboardPage(props: {
           <tbody>{students.map(student => {
             const balance = props.balanceFor(student.id)
             const lastPayment = lastPaymentDates.get(student.id)
-            const dueDate = lastPayment ? nextMonthlyDueDate(lastPayment) : ''
+            const dueDate = nextMonthlyDueDate(lastPayment ?? firstClassDates.get(student.id) ?? '')
             return <tr key={student.id}>
               <th scope="row"><span className="student-name-cell">
                 <i className="legend-dot" style={{ background: student.color }} />{student.name}
