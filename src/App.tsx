@@ -93,6 +93,15 @@ const displayDate = (value: string, year = true) => {
   const d = new Date(`${value}T00:00:00`)
   return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', ...(year ? { year: 'numeric' } : {}) }).format(d)
 }
+function nextMonthlyDueDate(paymentDate: string): string {
+  const date = new Date(`${paymentDate}T00:00:00Z`)
+  if (Number.isNaN(date.getTime())) return ''
+  const paymentDay = date.getUTCDate()
+  const monthEnd = new Date(date)
+  monthEnd.setUTCMonth(date.getUTCMonth() + 2, 0)
+  date.setUTCMonth(date.getUTCMonth() + 1, Math.min(paymentDay, monthEnd.getUTCDate()))
+  return date.toISOString().slice(0, 10)
+}
 const monthYearLabel = (value: string) => {
   if (!value) return ''
   const d = new Date(`${value}T00:00:00`)
@@ -552,6 +561,12 @@ function DashboardPage(props: {
   const { students, classes, payments, totalEarned, totalReceived, pendingTotal, activeCount, todayEarned, monthEarned, hours, monthHours, monthlyData, recent, todayLabel, studentById } = props
   const earningsByStudent = students.map(s => ({ name: s.name.split(' ')[0], value: classes.filter(c => c.studentId === s.id).reduce((sum, c) => sum + classEarnings(c), 0), color: s.color })).filter(s => s.value > 0).sort((a, b) => b.value - a.value).slice(0, 5)
   const paymentBreakdown = [{ name: 'Received', value: Math.max(totalReceived, 0), color: '#34b894' }, { name: 'Pending', value: Math.max(pendingTotal, 0), color: '#f0a343' }]
+  const lastPaymentDates = new Map<string, string>()
+  for (const payment of payments) {
+    if (payment.amount > 0 && payment.date > (lastPaymentDates.get(payment.studentId) ?? '')) {
+      lastPaymentDates.set(payment.studentId, payment.date)
+    }
+  }
   return <div className="page-stack">
     <PageTitle eyebrow={todayLabel} title="Good day, teacher 👋" description="Here’s how your teaching is going."><button className="button button-secondary" onClick={props.onPayment}><CircleDollarSign size={16} /> Record payment</button><button className="button button-primary" onClick={props.onAddStudent}><Plus size={16} /> Add student</button></PageTitle>
     <div className="metrics-grid">
@@ -566,7 +581,7 @@ function DashboardPage(props: {
     </div>
     <section className="panel dashboard-student-totals" aria-labelledby="dashboard-student-totals">
       <div className="panel-heading">
-        <div><h2 id="dashboard-student-totals">Totals by student</h2><p>All-time class fees and payments</p></div>
+        <div><h2 id="dashboard-student-totals">Totals by student</h2><p>Next payment is due one month after the last payment received.</p></div>
       </div>
       {students.length ? <div className="table-scroll">
         <table aria-labelledby="dashboard-student-totals">
@@ -576,9 +591,13 @@ function DashboardPage(props: {
             <th scope="col">Received</th>
             <th scope="col">Waived</th>
             <th scope="col">Balance</th>
+            <th scope="col">Last payment</th>
+            <th scope="col">Next due date</th>
           </tr></thead>
           <tbody>{students.map(student => {
             const balance = props.balanceFor(student.id)
+            const lastPayment = lastPaymentDates.get(student.id)
+            const dueDate = lastPayment ? nextMonthlyDueDate(lastPayment) : ''
             return <tr key={student.id}>
               <th scope="row"><span className="student-name-cell">
                 <i className="legend-dot" style={{ background: student.color }} />{student.name}
@@ -589,6 +608,8 @@ function DashboardPage(props: {
               <td className={balance > 0 ? 'warning-text' : undefined}>
                 {balance < 0 ? `${money(-balance)} credit` : money(balance)}
               </td>
+              <td>{lastPayment ? <time dateTime={lastPayment}>{displayDate(lastPayment)}</time> : 'No payment yet'}</td>
+              <td>{dueDate ? <time dateTime={dueDate}>{displayDate(dueDate)}</time> : '—'}</td>
             </tr>
           })}</tbody>
         </table>
