@@ -102,6 +102,14 @@ function nextMonthlyDueDate(startDate: string): string {
   date.setUTCMonth(date.getUTCMonth() + 1, Math.min(paymentDay, monthEnd.getUTCDate()))
   return date.toISOString().slice(0, 10)
 }
+
+function dashboardPaymentStatus(balance: number, earned: number, dueDate: string, today: string, soon: string) {
+  if (balance < 0) return { tone: 'paid', label: 'Credit' }
+  if (balance === 0) return earned > 0 ? { tone: 'paid', label: 'Paid' } : { tone: 'neutral', label: 'No fees' }
+  if (dueDate && dueDate < today) return { tone: 'overdue', label: 'Overdue' }
+  if (dueDate && dueDate <= soon) return { tone: 'soon', label: 'Due soon' }
+  return { tone: 'neutral', label: 'Pending' }
+}
 const monthYearLabel = (value: string) => {
   if (!value) return ''
   const d = new Date(`${value}T00:00:00`)
@@ -559,6 +567,10 @@ function DashboardPage(props: {
   onLogClass: () => void; onPayment: () => void; onViewClass: (id: string) => void
 }) {
   const { students, classes, payments, totalEarned, totalReceived, pendingTotal, activeCount, todayEarned, monthEarned, hours, monthHours, monthlyData, recent, todayLabel, studentById } = props
+  const today = localISO()
+  const nextWeek = new Date()
+  nextWeek.setDate(nextWeek.getDate() + 7)
+  const dueSoonThrough = localISO(nextWeek)
   const earningsByStudent = students.map(s => ({ name: s.name.split(' ')[0], value: classes.filter(c => c.studentId === s.id).reduce((sum, c) => sum + classEarnings(c), 0), color: s.color })).filter(s => s.value > 0).sort((a, b) => b.value - a.value).slice(0, 5)
   const paymentBreakdown = [{ name: 'Received', value: Math.max(totalReceived, 0), color: '#34b894' }, { name: 'Pending', value: Math.max(pendingTotal, 0), color: '#f0a343' }]
   const lastPaymentDates = new Map<string, string>()
@@ -573,17 +585,20 @@ function DashboardPage(props: {
     const firstDate = firstClassDates.get(record.studentId)
     if (!firstDate || record.date < firstDate) firstClassDates.set(record.studentId, record.date)
   }
-  return <div className="page-stack">
-    <PageTitle eyebrow={todayLabel} title="Good day, teacher 👋" description="Here’s how your teaching is going."><button className="button button-secondary" onClick={props.onPayment}><CircleDollarSign size={16} /> Record payment</button><button className="button button-primary" onClick={props.onAddStudent}><Plus size={16} /> Add student</button></PageTitle>
+  return <div className="page-stack dashboard-page">
+    <PageTitle eyebrow={todayLabel} title="Dashboard">
+      <button className="button button-secondary" onClick={props.onAddStudent}><Users size={16} /> Add student</button>
+      <button className="button button-primary" onClick={props.onPayment}><Plus size={16} /> Record payment</button>
+    </PageTitle>
     <div className="metrics-grid">
+      <MetricCard label="Payments received" value={money(totalReceived)} note={`${payments.length} transactions`} icon={Download} tone="green" />
+      <MetricCard label="Pending balance" value={money(pendingTotal)} note={pendingTotal < 0 ? 'Advance credit balance' : 'Outstanding balance'} icon={CircleDollarSign} tone="orange" />
+      <MetricCard label="Total earnings" value={money(totalEarned)} note="From completed classes" icon={Wallet} tone="blue" />
+      <MetricCard label="Teaching hours" value={`${Number(hours.toFixed(1))}h`} note={`${Number(monthHours.toFixed(1))}h this month`} icon={Clock3} tone="violet" />
       <MetricCard label="Total students" value={String(students.length)} note={`${activeCount} active students`} icon={Users} tone="violet" />
       <MetricCard label="Classes conducted" value={String(classes.filter(c => c.status === 'Completed').length)} note={`${classes.filter(c => c.status === 'Scheduled').length} upcoming`} icon={BookOpen} tone="blue" />
-      <MetricCard label="Teaching hours" value={`${Number(hours.toFixed(1))}h`} note={`${Number(monthHours.toFixed(1))}h this month`} icon={Clock3} tone="teal" />
       <MetricCard label="Today’s earnings" value={money(todayEarned)} note="From completed classes" icon={CircleDollarSign} tone="orange" />
       <MetricCard label="This month" value={money(monthEarned)} note="Earnings so far" icon={Activity} tone="pink" />
-      <MetricCard label="Total earnings" value={money(totalEarned)} note={`${money(totalReceived)} received`} icon={Wallet} tone="green" />
-      <MetricCard label="Payments received" value={money(totalReceived)} note={`${payments.length} transactions`} icon={Download} tone="teal" />
-      <MetricCard label="Pending payments" value={money(pendingTotal)} note={pendingTotal < 0 ? 'Advance credit balance' : 'Outstanding balance'} icon={CircleDollarSign} tone="orange" />
     </div>
     <section className="panel dashboard-student-totals" aria-labelledby="dashboard-student-totals">
       <div className="panel-heading">
@@ -599,23 +614,27 @@ function DashboardPage(props: {
             <th scope="col">Balance</th>
             <th scope="col">Last payment</th>
             <th scope="col">Next due date</th>
+            <th scope="col">Status</th>
           </tr></thead>
           <tbody>{students.map(student => {
             const balance = props.balanceFor(student.id)
+            const earned = props.earnedFor(student.id)
             const lastPayment = lastPaymentDates.get(student.id)
             const dueDate = nextMonthlyDueDate(lastPayment ?? firstClassDates.get(student.id) ?? '')
+            const status = dashboardPaymentStatus(balance, earned, dueDate, today, dueSoonThrough)
             return <tr key={student.id}>
               <th scope="row"><span className="student-name-cell">
                 <i className="legend-dot" style={{ background: student.color }} />{student.name}
               </span></th>
-              <td><b>{money(props.earnedFor(student.id))}</b></td>
+              <td><b>{money(earned)}</b></td>
               <td className="success-text">{money(props.receivedFor(student.id))}</td>
               <td>{money(props.waivedFor(student.id))}</td>
-              <td className={balance > 0 ? 'warning-text' : undefined}>
+              <td className={status.tone === 'overdue' ? 'ledger-overdue' : undefined}>
                 {balance < 0 ? `${money(-balance)} credit` : money(balance)}
               </td>
               <td>{lastPayment ? <time dateTime={lastPayment}>{displayDate(lastPayment)}</time> : 'No payment yet'}</td>
               <td>{dueDate ? <time dateTime={dueDate}>{displayDate(dueDate)}</time> : '—'}</td>
+              <td><span className={`ledger-status ledger-status-${status.tone}`}>{status.label}</span></td>
             </tr>
           })}</tbody>
         </table>
@@ -623,7 +642,7 @@ function DashboardPage(props: {
     </section>
     <div className="dashboard-grid">
       <section className="panel chart-panel"><div className="panel-heading"><div><h2>Earnings overview</h2><p>Your monthly earnings and teaching hours</p></div><span className="select-pill">Last 6 months <ChevronDown size={14} /></span></div>
-        <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}><defs><linearGradient id="earningsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#7367f0" stopOpacity={0.19} /><stop offset="100%" stopColor="#7367f0" stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="3 5" vertical={false} stroke="var(--line)" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} dy={9} /><YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} tickFormatter={(value: number) => value >= 1000 ? `₹${value / 1000}k` : `₹${value}`} /><Tooltip formatter={(value, name) => [name === 'earnings' ? money(Number(value)) : `${value}h`, name === 'earnings' ? 'Earnings' : 'Hours']} contentStyle={{ borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }} /><Area type="monotone" dataKey="earnings" stroke="#7367f0" strokeWidth={2.5} fill="url(#earningsFill)" /><Area type="monotone" dataKey="hours" stroke="#28b8a7" strokeWidth={2} fill="transparent" /></AreaChart></ResponsiveContainer></div>
+        <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><AreaChart data={monthlyData} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}><defs><linearGradient id="earningsFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity={0.19} /><stop offset="100%" stopColor="#2563eb" stopOpacity={0} /></linearGradient></defs><CartesianGrid strokeDasharray="3 5" vertical={false} stroke="var(--line)" /><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} dy={9} /><YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 11 }} tickFormatter={(value: number) => value >= 1000 ? `₹${value / 1000}k` : `₹${value}`} /><Tooltip formatter={(value, name) => [name === 'earnings' ? money(Number(value)) : `${value}h`, name === 'earnings' ? 'Earnings' : 'Hours']} contentStyle={{ borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }} /><Area type="monotone" dataKey="earnings" stroke="#2563eb" strokeWidth={2.5} fill="url(#earningsFill)" /><Area type="monotone" dataKey="hours" stroke="#28b8a7" strokeWidth={2} fill="transparent" /></AreaChart></ResponsiveContainer></div>
         <div className="chart-legend"><span><i className="legend-dot violet-dot" /> Earnings</span><span><i className="legend-dot teal-dot" /> Teaching hours</span></div>
       </section>
       <section className="panel student-chart"><div className="panel-heading"><div><h2>Earnings by student</h2><p>Completed classes to date</p></div><button className="text-button" onClick={() => props.onNavigate('Students')}>View all <ArrowRight size={14} /></button></div>
