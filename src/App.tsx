@@ -13,6 +13,8 @@ import type { Session, User } from '@supabase/supabase-js'
 import { AuthScreen } from './Auth'
 import { parseBulkTimeRanges } from './bulkTime'
 import { isSupabaseConfigured, supabase } from './supabase'
+import { readTimetable, TimetablePage } from './Timetable'
+import type { TimetableSlot } from './Timetable'
 import './App.css'
 
 type Student = {
@@ -62,7 +64,7 @@ type AppData = {
   payments: Payment[]
   settings: { teacherName: string; dark: boolean }
 }
-type Page = 'Dashboard' | 'Students' | 'Log Class' | 'Class History' | 'Calendar' | 'Payments' | 'Earnings & Reports' | 'Settings'
+type Page = 'Dashboard' | 'Students' | 'Log Class' | 'Class History' | 'Calendar' | 'Timetable' | 'Payments' | 'Earnings & Reports' | 'Settings'
 type Settlement = {
   id: string
   student: Student
@@ -77,7 +79,7 @@ const COLORS = ['#7367f0', '#23a6a6', '#f0a343', '#e879a9', '#5574d8', '#8d68bd'
 const NAV: { name: Page; icon: typeof LayoutDashboard }[] = [
   { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Students', icon: Users },
   { name: 'Log Class', icon: Plus }, { name: 'Class History', icon: ListChecks },
-  { name: 'Calendar', icon: CalendarDays }, { name: 'Payments', icon: Wallet },
+  { name: 'Calendar', icon: CalendarDays }, { name: 'Timetable', icon: Clock3 }, { name: 'Payments', icon: Wallet },
   { name: 'Earnings & Reports', icon: Activity }, { name: 'Settings', icon: Settings },
 ]
 const EMPTY: AppData = { students: [], classes: [], payments: [], settings: { teacherName: 'Teacher', dark: false } }
@@ -215,6 +217,12 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
   const monthHours = completedClasses.filter(c => c.date.startsWith(thisMonth)).reduce((sum, c) => sum + c.minutes, 0) / 60
   const [todayLabel] = useState(() => new Intl.DateTimeFormat('en', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))
   const notify = (message: string) => setToast(message)
+  const saveTimetable = async (slots: TimetableSlot[]) => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const { error } = await supabase.auth.updateUser({ data: { tutorlog_timetable: slots } })
+    if (error) throw error
+    notify('Timetable saved.')
+  }
   const updateData = async (next: Partial<AppData>): Promise<boolean> => {
     if (savingRef.current) return false
     savingRef.current = true
@@ -439,6 +447,7 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
               {page === 'Log Class' && <LogClassPage students={students} onOpenSingle={() => openClass()} onOpenBulk={() => setDialog('bulk')} />}
               {page === 'Class History' && <ClassHistoryPage classes={classes} students={students} studentById={studentById} onView={(id) => { setViewingClass(id); setDialog('class-detail') }} onEdit={openClass} onDelete={deleteClass} onDuplicate={duplicateClass} onCopy={copySummary} onExport={exportCsv} />}
               {page === 'Calendar' && <CalendarPage classes={classes} students={students} studentById={studentById} onAdd={(date) => openClass(undefined, date)} onEdit={openClass} />}
+              {page === 'Timetable' && <TimetablePage students={students} slots={readTimetable(user.user_metadata.tutorlog_timetable)} onSave={saveTimetable} formatTime={timeLabel} />}
               {page === 'Payments' && <PaymentsPage students={students} payments={payments} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} totalEarned={totalEarned} totalReceived={totalReceived} pendingTotal={pendingTotal} onAdd={() => openPayment()} onEdit={openPayment} onDelete={deletePayment} onMarkFullyPaid={openSettlement} />}
               {page === 'Earnings & Reports' && <ReportsPage students={students} classes={classes} payments={payments} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} monthlyData={monthlyData} onCsv={exportCsv} />}
               {page === 'Settings' && <SettingsPage data={data} dark={dark} setDark={setDark} onName={async (name) => { if (await updateData({ settings: { ...data.settings, teacherName: name } })) notify('Profile updated.') }} onSignOut={onSignOut} onExport={exportBackup} onImport={importBackup} />}

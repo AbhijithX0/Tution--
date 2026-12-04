@@ -29,6 +29,7 @@ button { cursor: pointer; }
 .brand-accent { color: var(--accent-hover); }
 .nav-caption { padding: 36px 13px 10px; font-size: 10px; font-weight: 700; color: #a7a9b8; letter-spacing: 1.15px; }
 .nav-list { display: grid; gap: 4px; }
+.sidebar { overflow-y: auto; }
 .nav-item { width: 100%; height: 43px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 9px; color: #72758a; text-align: left; background: transparent; font-size: 13px; font-weight: 500; transition: background .15s, color .15s; }
 .nav-item:hover, .nav-item.active { background: var(--accent-soft); color: var(--accent-hover); }
 .nav-item.active { font-weight: 650; }
@@ -127,6 +128,18 @@ h1 { color: var(--text); font: 750 25px/1.28 Manrope, sans-serif; letter-spacing
 .ledger-status-paid { color: var(--paid-text, #166534); background: var(--paid-bg, #dcfce7); }
 .ledger-status-soon { color: var(--soon-text, #92400e); background: var(--soon-bg, #fef3c7); }
 .ledger-status-overdue { color: var(--overdue-text, #b91c1c); background: var(--overdue-bg, #fee2e2); }
+.timetable-panel { overflow: hidden; }
+.timetable-panel table { min-width: 540px; }
+.timetable-panel th, .timetable-panel td { font-size: 13px; padding: 10px 16px; color: var(--text); }
+.timetable-panel thead th { font-size: 11px; color: var(--subtle); }
+.timetable-panel tbody th { letter-spacing: 0; border-top: 1px solid var(--line); }
+.timetable-panel :is(td, th):last-child { width: 105px; text-align: right; }
+.timetable-panel .timetable-empty { color: var(--muted); }
+.timetable-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.timetable-free { margin-inline-start: 8px; color: var(--link, #1d4ed8); }
+.timetable-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.timetable-page .field-error { color: var(--overdue-text, #b91c1c); font-size: 12px; }
+.timetable-fields + .field-error { margin-top: 10px; }
 .lower-grid { grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); }
 .class-count-panel { grid-column: 1 / -1; }
 .class-count-chart { height: 150px; margin-top: 12px; }
