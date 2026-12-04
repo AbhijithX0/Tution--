@@ -137,6 +137,7 @@ h1 { color: var(--text); font: 750 25px/1.28 Manrope, sans-serif; letter-spacing
 .timetable-panel .timetable-empty { color: var(--muted); }
 .timetable-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .timetable-free { margin-inline-start: 8px; color: var(--link, #1d4ed8); }
+.timetable-slot-status { margin-inline-start: 8px; white-space: nowrap; }
 .timetable-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .timetable-page .field-error { color: var(--overdue-text, #b91c1c); font-size: 12px; }
 .timetable-fields + .field-error { margin-top: 10px; }

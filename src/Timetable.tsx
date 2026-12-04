@@ -14,6 +14,7 @@ export type TimetableSlot = {
   start: string
   end: string
   studentId: string
+  confirmed?: boolean
 }
 
 export function readTimetable(value: unknown): TimetableSlot[] {
@@ -55,7 +56,11 @@ export function TimetablePage({ slots, students, onSave, formatTime }: {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!draft || saving) return
-    const next = draft.kind === 'Day off' ? { ...draft, start: '', end: '', studentId: '' } : draft
+    const next: TimetableSlot = {
+      ...draft,
+      confirmed: draft.kind === 'Class' ? draft.confirmed === true : undefined,
+      ...(draft.kind === 'Day off' ? { start: '', end: '', studentId: '' } : {}),
+    }
     if (next.kind !== 'Day off' && (!next.start || !next.end || next.start >= next.end)) {
       setError('End time must be after start time.')
       return
@@ -92,7 +97,14 @@ export function TimetablePage({ slots, students, onSave, formatTime }: {
               return <tr key={slot.id}>
                 <th scope="row">{day}</th>
                 <td className="timetable-time">{slot.kind === 'Day off' ? <span className="ledger-status">Off</span> : `${formatTime(slot.start)} – ${formatTime(slot.end)}`}</td>
-                <td>{studentName}{slot.kind === 'Free slot' && <span className="ledger-status timetable-free">Free slot</span>}{slot.kind === 'Day off' && '—'}</td>
+                <td>
+                  {studentName}
+                  {slot.kind === 'Class' && <span className={`ledger-status timetable-slot-status ${slot.confirmed === true ? 'ledger-status-paid' : 'ledger-status-soon'}`}>
+                    {slot.confirmed === true ? 'Confirmed' : 'Flexible slot'}
+                  </span>}
+                  {slot.kind === 'Free slot' && <span className="ledger-status timetable-free">Free slot</span>}
+                  {slot.kind === 'Day off' && '—'}
+                </td>
                 <td><div className="row-actions">
                   <button className="icon-button" aria-label={`Edit ${day} slot`} title="Edit slot" onClick={() => edit(slot)} disabled={saving}><Pencil size={15} /></button>
                   <button className="icon-button" aria-label={`Remove ${day} slot`} title="Remove slot" disabled={saving} onClick={() => {
@@ -131,6 +143,13 @@ export function TimetablePage({ slots, students, onSave, formatTime }: {
               {draft.studentId && !studentNames.has(draft.studentId) && <option value={draft.studentId} disabled>Student removed</option>}
               {students.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}
             </select></label>
+            {draft.kind === 'Class' && <label className="full-field">Time confirmation
+              <select aria-label="Time confirmation" value={draft.confirmed === true ? 'confirmed' : 'flexible'}
+                onChange={event => setDraft({ ...draft, confirmed: event.target.value === 'confirmed' })}>
+                <option value="confirmed">Confirmed</option>
+                <option value="flexible">Flexible slot</option>
+              </select>
+            </label>}
           </>}
         </fieldset>
         {error && <p className="field-error" role="alert">{error}</p>}
