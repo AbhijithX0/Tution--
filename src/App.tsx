@@ -370,7 +370,7 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
     notify(`${student.name} · ${money(amount)} received${waived ? `, ${money(waived)} waived` : ''}.`)
   }
 
-  const copySummary = async (c: ClassRecord) => {
+  const formatClassSummary = (c: ClassRecord) => {
     const topics = c.topics.split(/\r?\n/).map(line => line.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean)
     const startLabel = timeLabel(c.start)
     const endLabel = timeLabel(c.end)
@@ -378,9 +378,16 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
     const endMeridiem = endLabel.slice(-2)
     const startMeridiem = startLabel.slice(-2)
     const time = startMeridiem === endMeridiem ? `${startTime}–${endLabel}` : `${startLabel}–${endLabel}`
-    const summary = `Date: ${displayDate(c.date)}\nTime: ${time}\nDuration: ${durationLabel(c.minutes)}\nTopics Covered:\n${topics.length ? `\n${topics.map(t => `- ${t}`).join('\n')}` : ''}`
-    try { await navigator.clipboard.writeText(summary); notify('Class summary copied.') }
+    return `Date: ${displayDate(c.date)}\nTime: ${time}\nDuration: ${durationLabel(c.minutes)}\nTopics Covered:\n${topics.length ? `\n${topics.map(t => `- ${t}`).join('\n')}` : ''}`
+  }
+  const copySummary = async (c: ClassRecord) => {
+    try { await navigator.clipboard.writeText(formatClassSummary(c)); notify('Class summary copied.') }
     catch (error) { console.error('Unable to copy class summary.', error); notify('Clipboard access was blocked by the browser.') }
+  }
+  const copyClassSummaries = async (records: ClassRecord[]) => {
+    if (!records.length) { notify('There are no matching classes to copy.'); return }
+    try { await navigator.clipboard.writeText(records.map(formatClassSummary).join('\n\n')); notify(`${records.length} class summaries copied.`) }
+    catch (error) { console.error('Unable to copy class summaries.', error); notify('Clipboard access was blocked by the browser.') }
   }
   const duplicateClass = async (c: ClassRecord) => {
     setEditingClass(null); setPage('Log Class')
@@ -483,7 +490,7 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
               {page === 'Dashboard' && <DashboardPage students={students} classes={classes} payments={payments} totalEarned={totalEarned} totalReceived={totalReceived} pendingTotal={pendingTotal} activeCount={activeCount} todayEarned={todayEarned} monthEarned={monthEarned} hours={hours} monthHours={monthHours} monthlyData={monthlyData} recent={recent} todayLabel={todayLabel} studentById={studentById} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} balanceFor={balanceFor} onNavigate={setPage} onAddStudent={() => openStudent()} onLogClass={() => openClass()} onPayment={() => openPayment()} onViewClass={(id) => { setViewingClass(id); setDialog('class-detail') }} />}
               {page === 'Students' && <StudentsPage students={students} classes={classes} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} search={search} setSearch={setSearch} onAdd={() => openStudent()} onEdit={openStudent} onProfile={setProfileId} onDelete={deleteStudent} />}
               {page === 'Log Class' && <LogClassPage students={students} onOpenSingle={() => openClass()} onOpenBulk={() => setDialog('bulk')} />}
-              {page === 'Class History' && <ClassHistoryPage classes={classes} students={students} studentById={studentById} onView={(id) => { setViewingClass(id); setDialog('class-detail') }} onEdit={openClass} onDelete={deleteClass} onDuplicate={duplicateClass} onCopy={copySummary} onExport={(visibleClasses) => exportCsv({ records: visibleClasses })} />}
+              {page === 'Class History' && <ClassHistoryPage classes={classes} students={students} studentById={studentById} onView={(id) => { setViewingClass(id); setDialog('class-detail') }} onEdit={openClass} onDelete={deleteClass} onDuplicate={duplicateClass} onCopy={copySummary} onCopyAll={copyClassSummaries} onExport={(visibleClasses) => exportCsv({ records: visibleClasses })} />}
               {page === 'Calendar' && <CalendarPage classes={classes} students={students} studentById={studentById} onAdd={(date) => openClass(undefined, date)} onEdit={openClass} />}
               {page === 'Timetable' && <TimetablePage students={students} slots={readTimetable(user.user_metadata.tutorlog_timetable)} onSave={saveTimetable} formatTime={timeLabel} />}
               {page === 'Payments' && <PaymentsPage students={students} payments={payments} earnedFor={earnedFor} receivedFor={receivedFor} waivedFor={waivedFor} totalEarned={totalEarned} totalReceived={totalReceived} pendingTotal={pendingTotal} onAdd={() => openPayment()} onEdit={openPayment} onDelete={deletePayment} onMarkFullyPaid={openSettlement} />}
@@ -739,9 +746,9 @@ function LogClassPage({ students, onOpenSingle, onOpenBulk }: { students: Studen
   </div>
 }
 
-function ClassHistoryPage({ classes, students, studentById, onView, onEdit, onDelete, onDuplicate, onCopy, onExport }: {
+function ClassHistoryPage({ classes, students, studentById, onView, onEdit, onDelete, onDuplicate, onCopy, onCopyAll, onExport }: {
   classes: ClassRecord[]; students: Student[]; studentById: (id: string) => Student | undefined; onView: (id: string) => void; onEdit: (id: string) => void;
-  onDelete: (id: string) => void; onDuplicate: (c: ClassRecord) => void; onCopy: (c: ClassRecord) => void; onExport: (classes: ClassRecord[]) => void
+  onDelete: (id: string) => void; onDuplicate: (c: ClassRecord) => void; onCopy: (c: ClassRecord) => void; onCopyAll: (classes: ClassRecord[]) => void; onExport: (classes: ClassRecord[]) => void
 }) {
   const [studentFilter, setStudentFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -758,7 +765,7 @@ function ClassHistoryPage({ classes, students, studentById, onView, onEdit, onDe
   const filteredEarnings = roundMoney(filtered.reduce((sum, record) => sum + classEarnings(record), 0))
   const summarize = (c: ClassRecord) => c.topics.replace(/\r?\n/g, ' · ').slice(0, 60) || '—'
   const selectedClass = filtered.find(record => record.id === action?.id)
-  return <div className="page-stack"><PageTitle eyebrow="YOUR TEACHING LOG" title="Class history" description={`${classes.length} recorded class${classes.length === 1 ? '' : 'es'} across all students · ${filtered.length} match the current filters · ${money(filteredEarnings)} earned from completed classes.`}><button className="button button-secondary" onClick={() => onExport(filtered)}><Download size={15} /> Export CSV</button></PageTitle>
+  return <div className="page-stack"><PageTitle eyebrow="YOUR TEACHING LOG" title="Class history" description={`${classes.length} recorded class${classes.length === 1 ? '' : 'es'} across all students · ${filtered.length} match the current filters · ${money(filteredEarnings)} earned from completed classes.`}><button className="button button-secondary" onClick={() => onCopyAll(filtered)} disabled={!filtered.length}><Clipboard size={15} /> Copy classes</button><button className="button button-secondary" onClick={() => onExport(filtered)}><Download size={15} /> Export CSV</button></PageTitle>
     <section className="panel table-panel"><div className="table-toolbar history-toolbar"><label className="search-box"><Search size={16} /><input placeholder="Search student, subject, topic…" value={query} onChange={e => setQuery(e.target.value)} /></label><div className="toolbar-filters"><select value={studentFilter} onChange={e => setStudentFilter(e.target.value)}><option value="all">All students</option>{students.map(s => <option value={s.id} key={s.id}>{s.name}</option>)}</select><select value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}><option value="">All subjects</option>{subjects.map(s => <option key={s}>{s}</option>)}</select><label className="filter-label">Class month<input type="month" aria-label="Filter classes by month" value={monthFilter} onChange={e => setMonthFilter(e.target.value)} /></label><select aria-label="Filter by year" value={yearFilter} onChange={e => setYearFilter(e.target.value)}><option value="">All years</option>{[...new Set(classes.map(c => c.date.slice(0, 4)))].sort().reverse().map(year => <option key={year}>{year}</option>)}</select><DateInput label="From date" onDateChange={setFromDate} /><DateInput label="To date" onDateChange={setToDate} /><select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option>Completed</option><option>Scheduled</option><option>Cancelled</option></select></div></div>
       {filtered.length ? <div className="table-scroll"><table><thead><tr><th>DATE</th><th>STUDENT</th><th>SUBJECT & TOPICS</th><th>TIME</th><th>DURATION</th><th>RATE</th><th>EARNINGS</th><th>STATUS</th><th></th></tr></thead><tbody>{filtered.map(c => <tr key={c.id}><td className="nowrap">{displayDate(c.date)}</td><td><span className="student-name-cell"><i className="legend-dot" style={{ background: studentById(c.studentId)?.color }} />{studentById(c.studentId)?.name ?? 'Unknown'}</span></td><td><b>{c.subject || 'Lesson'}</b><small className="cell-sub topic-preview">{summarize(c)}</small></td><td className="nowrap">{timeLabel(c.start)}<small className="cell-sub">to {timeLabel(c.end)}</small></td><td>{durationLabel(c.minutes)}</td><td>{money(c.rate)}<small className="cell-sub">/ hour</small></td><td><b>{money(classEarnings(c))}</b></td><td><span className={`status status-${c.status.toLowerCase()}`}>{c.status}</span></td><td className="action-cell"><button className="icon-button" aria-label="Class actions" aria-expanded={action?.id === c.id} aria-controls={action?.id === c.id ? 'class-actions' : undefined} onClick={event => setAction(action?.id === c.id ? null : { id: c.id, trigger: event.currentTarget })}><MoreHorizontal size={18} /></button></td></tr>)}</tbody></table></div> : <EmptyState icon={BookOpen} title="No classes found" text={classes.length ? 'Try adjusting your filters.' : 'Your saved classes will appear here.'} />}
       {action && selectedClass && <ClassActionMenu key={action.id} trigger={action.trigger} onClose={closeActions}>
