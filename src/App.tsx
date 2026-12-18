@@ -397,8 +397,38 @@ function Workspace({ user, onSignOut }: { user: User; onSignOut: () => Promise<v
 
   const exportCsv = (options: { month?: string; studentId?: string; records?: ClassRecord[] } = {}) => {
     const { month, studentId, records = classes } = options
-    const rows = [['Date', 'Student', 'Subject', 'Start', 'End', 'Duration (minutes)', 'Topics', 'Hourly rate', 'Earnings', 'Status']]
-    records.filter(c => (!month || c.date.startsWith(month)) && (!studentId || c.studentId === studentId)).forEach(c => rows.push([displayDate(c.date), studentById(c.studentId)?.name ?? '', c.subject, c.start, c.end, String(c.minutes), c.topics.replace(/\r?\n/g, ' / '), String(c.rate), String(classEarnings(c)), c.status]))
+    const rows = [['Date', 'Student', 'Subject', 'Start', 'End', 'Duration (minutes)', 'Topics', 'Hourly rate', 'Earnings', 'Last payment received date', 'Estimated paid-through class date (oldest first)', 'Next payment due date', 'Status']]
+    const paymentDates = new Map<string, { lastPayment: string; paidThrough: string; nextDue: string }>()
+    const paymentDatesFor = (id: string) => {
+      const cached = paymentDates.get(id)
+      if (cached) return cached
+      const lastPayment = payments.filter(payment => payment.studentId === id && payment.amount > 0)
+        .reduce((latest, payment) => payment.date > latest ? payment.date : latest, '')
+      const completedForStudent = classes.filter(record => record.studentId === id && record.status === 'Completed')
+        .sort((a, b) => `${a.date}T${a.start}`.localeCompare(`${b.date}T${b.start}`))
+      let remainingCoverage = roundMoney(receivedFor(id) + waivedFor(id))
+      let paidThrough = ''
+      for (const record of completedForStudent) {
+        const amount = classEarnings(record)
+        if (remainingCoverage + 0.001 < amount) break
+        remainingCoverage = roundMoney(remainingCoverage - amount)
+        paidThrough = record.date
+      }
+      const nextDue = nextMonthlyDueDate(lastPayment || completedForStudent[0]?.date || '')
+      const summary = { lastPayment, paidThrough, nextDue }
+      paymentDates.set(id, summary)
+      return summary
+    }
+    records.filter(c => (!month || c.date.startsWith(month)) && (!studentId || c.studentId === studentId)).forEach(c => {
+      const paymentDates = paymentDatesFor(c.studentId)
+      rows.push([
+        displayDate(c.date), studentById(c.studentId)?.name ?? '', c.subject, c.start, c.end, String(c.minutes),
+        c.topics.replace(/\r?\n/g, ' / '), String(c.rate), String(classEarnings(c)),
+        paymentDates.lastPayment ? displayDate(paymentDates.lastPayment) : '',
+        paymentDates.paidThrough ? displayDate(paymentDates.paidThrough) : '',
+        paymentDates.nextDue ? displayDate(paymentDates.nextDue) : '', c.status,
+      ])
+    })
     const csv = `\uFEFF${rows.map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\r\n')}`
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
